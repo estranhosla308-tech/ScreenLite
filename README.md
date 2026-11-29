@@ -25,3 +25,21 @@ Projeto Android nativo em Kotlin. Abra a pasta no Android Studio e compile um AP
 
 ## Build
 Abra no Android Studio com JDK 17 e deixe o Gradle baixar o Android Gradle Plugin. Compile com `:app:assembleDebug`.
+
+## Autoria e licença
+Este projeto é de autoria de **estranhosla308-tech** e é distribuído gratuitamente
+sob a licença MIT (veja o arquivo `LICENSE`). Qualquer cópia ou versão derivada
+deve manter o aviso de copyright original.
+
+## Proteção da build de release
+A partir desta versão, `gradle :app:assembleRelease` (e o workflow do GitHub
+Actions) gera um APK com **R8 ativado**: os nomes de classes e métodos do app
+são embaralhados e o código/recursos não usados são removidos, dificultando a
+engenharia reversa. O build de debug (`assembleDebug`) continua sem ofuscação,
+para facilitar a leitura de erros durante o desenvolvimento.
+
+O APK de release ainda é assinado com a chave de debug padrão (para continuar
+instalável sem configuração extra). Para assinar com uma chave só sua — o
+jeito mais forte de provar autoria — gere uma keystore própria e troque a
+linha `signingConfig = signingConfigs.getByName("debug")` em
+`app/build.gradle.kts` por uma referência a essa keystore.

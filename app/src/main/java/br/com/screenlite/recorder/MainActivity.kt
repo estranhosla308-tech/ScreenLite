@@ -171,7 +171,7 @@ class MainActivity : Activity() {
         }
         if (count == 0) list.addView(TextView(this).apply { text = "Nenhum vídeo gravado ainda."; textSize = 16f; setTextColor(Color.GRAY); setPadding(8,28,8,28) })
         list.addView(TextView(this).apply {
-            text = "ScreenLite build 5 · $count vídeo(s)" + (if (error != null) "\nErro: $error" else "")
+            text = "ScreenLite build 7 · $count vídeo(s)" + (if (error != null) "\nErro: $error" else "")
             textSize = 12f; setTextColor(Color.DKGRAY); setPadding(8,16,8,16)
         })
         scroll.addView(list); root.addView(scroll, LinearLayout.LayoutParams(-1,0,1f))
@@ -215,8 +215,9 @@ class MainActivity : Activity() {
         addChoice("Taxa de quadros", "fps", arrayOf("24 fps","30 fps","48 fps","60 fps"), "30 fps")
         addChoice("Resolução", "resolution", arrayOf("720p","1080p","1440p","Automática"), "Automática")
         addChoice("Fonte de áudio", "audio", arrayOf("Nenhuma","Microfone","Sistema","Ambos"), "Nenhuma")
+        addChoice("Flutuante durante a gravação", "overlay", arrayOf("Visível","Escondido"), "Visível")
         root.addView(TextView(this).apply {
-            text = "Nota: Sistema grava o som do jogo, Microfone grava a sua voz e Ambos mistura os dois. Alguns jogos/apps podem bloquear a captura do áudio do sistema.\nAs configurações são aplicadas à próxima gravação."
+            text = "Nota: Sistema grava o som do jogo, Microfone grava a sua voz e Ambos mistura os dois. Alguns jogos/apps podem bloquear a captura do áudio do sistema.\nFlutuante Visível tenta ficar fora do vídeo; se aparecer um retângulo preto no vídeo, use Escondido (o tempo e o botão Parar ficam na notificação).\nAs configurações são aplicadas à próxima gravação."
             setTextColor(Color.LTGRAY); textSize = 13f; setPadding(4, 18, 4, 18)
         })
         root.addView(button("Voltar") { showHome() })

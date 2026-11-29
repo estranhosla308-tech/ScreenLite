@@ -20,6 +20,7 @@ import java.util.*
 class RecorderService : Service() {
     companion object {
         const val ACTION_PREPARE = "br.com.screenlite.PREPARE"
+        const val ACTION_STOP = "br.com.screenlite.STOP"
         private const val CHANNEL = "screenlite_recording"
         private const val NOTIFICATION_ID = 901
         @Volatile var isRecording = false
@@ -28,6 +29,7 @@ class RecorderService : Service() {
     private lateinit var windowManager: WindowManager
     private var floating: View? = null
     private var pill: DragPill? = null
+    private var pillParams: WindowManager.LayoutParams? = null
     private var recBtn: IconButton? = null
     private var folderBtn: IconButton? = null
     private var gearBtn: IconButton? = null
@@ -43,6 +45,7 @@ class RecorderService : Service() {
         set(v) { isRecording = v }
     private var timerHandler = Handler(Looper.getMainLooper())
     private var startedAt = 0L
+    @Volatile private var starting = false
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -50,16 +53,13 @@ class RecorderService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_PREPARE) prepareProjection(intent)
+        else if (intent?.action == ACTION_STOP) stopRecording()
         return START_NOT_STICKY
     }
 
     private fun prepareProjection(intent: Intent) {
         createNotificationChannel()
-        val notification = Notification.Builder(this, CHANNEL)
-            .setContentTitle("ScreenLite pronto")
-            .setContentText("O controle flutuante está ativo")
-            .setSmallIcon(android.R.drawable.presence_video_online)
-            .setOngoing(true).build()
+        val notification = buildNotification(false)
         var serviceTypes = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
         // Para usar o microfone com a tela bloqueada/em segundo plano (jogo aberto), o serviço precisa do tipo microfone
         if (Build.VERSION.SDK_INT >= 30 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -88,6 +88,55 @@ class RecorderService : Service() {
             Toast.makeText(this, "Não foi possível iniciar: ${e.message}", Toast.LENGTH_LONG).show()
             if (floating == null) stopSelf()
         }
+    }
+
+    private fun buildNotification(isRecording: Boolean): Notification {
+        val b = Notification.Builder(this, CHANNEL)
+            .setSmallIcon(android.R.drawable.presence_video_online)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+        if (isRecording) {
+            val stopIntent = Intent(this, RecorderService::class.java).setAction(ACTION_STOP)
+            val pi = PendingIntent.getService(this, 1, stopIntent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            val action = Notification.Action.Builder(
+                android.graphics.drawable.Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel), "Parar", pi
+            ).build()
+            b.setContentTitle("Gravando a tela")
+                .setContentText("Toque em Parar para salvar o vídeo")
+                .setUsesChronometer(true)
+                .setShowWhen(true)
+                .setWhen(startedAt)
+                .addAction(action)
+        } else {
+            b.setContentTitle("ScreenLite pronto")
+                .setContentText("O controle flutuante está ativo")
+        }
+        return b.build()
+    }
+
+    private fun updateNotification(isRecording: Boolean) {
+        try {
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, buildNotification(isRecording))
+        } catch (_: Exception) { }
+    }
+
+    // FLAG_SECURE: o Android não mostra essa janela em gravações de tela (o flutuante aparece só pra você).
+    private fun setSecure(on: Boolean) {
+        val lp = pillParams ?: return
+        val v = floating ?: return
+        lp.flags = if (on) lp.flags or WindowManager.LayoutParams.FLAG_SECURE
+                   else lp.flags and WindowManager.LayoutParams.FLAG_SECURE.inv()
+        try { windowManager.updateViewLayout(v, lp) } catch (_: Exception) { }
+    }
+
+    private fun hideOverlayWhileRecording(): Boolean =
+        getSharedPreferences("settings", MODE_PRIVATE).getString("overlay", "Visível") == "Escondido"
+
+    private fun showIdle() {
+        setSecure(false)
+        styleIdle()
+        floating?.visibility = View.VISIBLE
+        updateNotification(false)
     }
 
     @Suppress("DEPRECATION")
@@ -134,7 +183,7 @@ class RecorderService : Service() {
         gearBtn = icon(IconButton.GEAR) { openApp(true) }
         closeBtn = icon(IconButton.CLOSE) { closeFloating() }
 
-        pill = p; recBtn = rec; timerView = tv; floating = p
+        pill = p; pillParams = params; recBtn = rec; timerView = tv; floating = p
         styleIdle()
         try { windowManager.addView(p, params) } catch (_: Exception) { stopSelf() }
     }
@@ -187,7 +236,7 @@ class RecorderService : Service() {
     // ---------- gravação ----------
 
     private fun startRecording() {
-        if (recording) return
+        if (recording || starting) return
         val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         val audio = prefs.getString("audio", "Nenhuma") ?: "Nenhuma"
         val useSys = audio == "Sistema" || audio == "Ambos"
@@ -195,6 +244,15 @@ class RecorderService : Service() {
         if ((useSys || useMic) && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(this, "Permita o acesso de áudio ao app (abra o app e toque em Mostrar controle flutuante).", Toast.LENGTH_LONG).show(); return
         }
+        // Visível: o flutuante fica na tela mas marcado como seguro (fora do vídeo). Escondido: some durante a gravação.
+        starting = true
+        if (hideOverlayWhileRecording()) floating?.visibility = View.GONE else setSecure(true)
+        timerHandler.postDelayed({ beginRecording(useSys, useMic) }, 300)
+    }
+
+    private fun beginRecording(useSys: Boolean, useMic: Boolean) {
+        starting = false
+        val prefs = getSharedPreferences("settings", MODE_PRIVATE)
         try {
             val metrics = resources.displayMetrics
             val rawW = metrics.widthPixels; val rawH = metrics.heightPixels
@@ -222,12 +280,15 @@ class RecorderService : Service() {
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, rec.inputSurface, null, null)
             rec.start()
             recording = true; startedAt = System.currentTimeMillis()
-            styleRecording()
-            timerHandler.post(timerTick)
+            updateNotification(true)
+            if (!hideOverlayWhileRecording()) {
+                styleRecording()
+                timerHandler.post(timerTick)
+            }
         } catch (e: Exception) {
             Toast.makeText(this, "Erro ao gravar: ${e.message}", Toast.LENGTH_LONG).show()
             releaseRecorder(deleteFile = true)
-            styleIdle()
+            showIdle()
         }
     }
 
@@ -248,7 +309,7 @@ class RecorderService : Service() {
             val values = ContentValues().apply { if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Video.Media.IS_PENDING, 0) }
             contentResolver.update(uri, values, null, null)
         } } catch (_: Exception) { }
-        styleIdle()
+        showIdle()
         Toast.makeText(this, "Gravação salva em Vídeos/ScreenLite", Toast.LENGTH_LONG).show()
         // Android 14+: nova autorização e novo VirtualDisplay a cada gravação (o flutuante continua na tela).
         val p = projection; projection = null; try { p?.stop() } catch (_: Exception) { }
