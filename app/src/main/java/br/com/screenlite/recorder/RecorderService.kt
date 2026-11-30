@@ -306,6 +306,8 @@ class RecorderService : Service() {
             val seconds = (now - startedAt) / 1000
             val s = session
             if (s != null) {
+                // Atualiza o FPS só 1x por segundo, com a contagem de frames de verdade dos últimos ~1000ms
+                // (não é o valor configurado nas Configurações: é o que está sendo gravado de fato agora).
                 val frames = s.encodedFrames
                 val dt = (now - lastFrameTime).coerceAtLeast(1)
                 val instFps = ((frames - lastFrameSample) * 1000 / dt).coerceAtLeast(0)
@@ -314,7 +316,7 @@ class RecorderService : Service() {
             } else {
                 timerView?.text = String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60)
             }
-            timerHandler.postDelayed(this, 500)
+            timerHandler.postDelayed(this, 1000)
         }
     }
 
