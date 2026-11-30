@@ -5,6 +5,10 @@ import android.content.*
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.projection.MediaProjection
@@ -50,6 +54,7 @@ class RecorderService : Service() {
     private var lastFrameSample = 0L
     private var lastFrameTime = 0L
     private var screenOffReceiver: BroadcastReceiver? = null
+    private var shakeListener: SensorEventListener? = null
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -134,7 +139,7 @@ class RecorderService : Service() {
     }
 
     private fun hideOverlayWhileRecording(): Boolean =
-        getSharedPreferences("settings", MODE_PRIVATE).getString("overlay", "Visível") == "Escondido"
+        getSharedPreferences("settings", MODE_PRIVATE).getString("overlay", "Escondido") != "Visível"
 
     private fun showIdle() {
         setSecure(false)
@@ -292,6 +297,7 @@ class RecorderService : Service() {
             }
             timerHandler.postDelayed(autoStopRunnable, MAX_DURATION_MS)
             registerScreenOffReceiver()
+            registerShakeListener()
         } catch (e: Exception) {
             Toast.makeText(this, "Erro ao gravar: ${e.message}", Toast.LENGTH_LONG).show()
             releaseRecorder(deleteFile = true)
@@ -347,10 +353,57 @@ class RecorderService : Service() {
         screenOffReceiver = null
     }
 
+    // Chacoalhar o celular para parar: útil quando o flutuante está Escondido e não dá
+    // pra ver nem a notificação na hora (ex: jogo em tela cheia). Exige alguns movimentos
+    // fortes seguidos, pra não parar sozinho com os tapas e vibração normais do jogo.
+    private fun registerShakeListener() {
+        if (shakeListener != null) return
+        val sm = getSystemService(SENSOR_SERVICE) as? SensorManager ?: return
+        val accel = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        var lastX = 0f; var lastY = 0f; var lastZ = 0f
+        var lastTime = 0L
+        var shakeCount = 0
+        var firstShakeAt = 0L
+        var lastTrigger = 0L
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(e: SensorEvent) {
+                val now = System.currentTimeMillis()
+                if (now - lastTime < 100) return // amostra no máx. 10x por segundo
+                val dt = (now - lastTime).coerceAtLeast(1)
+                lastTime = now
+                val x = e.values[0]; val y = e.values[1]; val z = e.values[2]
+                val speed = (kotlin.math.abs(x + y + z - lastX - lastY - lastZ) / dt) * 10000
+                lastX = x; lastY = y; lastZ = z
+                if (speed > 800) {
+                    if (now - firstShakeAt > 3000) { shakeCount = 0; firstShakeAt = now }
+                    shakeCount++
+                    if (shakeCount >= 3 && now - lastTrigger > 2000) {
+                        lastTrigger = now; shakeCount = 0
+                        if (recording) stopRecording()
+                    }
+                }
+            }
+            override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+        }
+        try {
+            sm.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
+            shakeListener = listener
+        } catch (_: Exception) { }
+    }
+
+    private fun unregisterShakeListener() {
+        try {
+            val sm = getSystemService(SENSOR_SERVICE) as? SensorManager
+            shakeListener?.let { sm?.unregisterListener(it) }
+        } catch (_: Exception) { }
+        shakeListener = null
+    }
+
     private fun stopRecording() {
         if (!recording) return
         recording = false; timerHandler.removeCallbacks(timerTick); timerHandler.removeCallbacks(autoStopRunnable)
         unregisterScreenOffReceiver()
+        unregisterShakeListener()
         val savedUri = outputUri
         releaseRecorder(deleteFile = false)
         try { savedUri?.let { uri ->
@@ -388,6 +441,7 @@ class RecorderService : Service() {
     override fun onDestroy() {
         timerHandler.removeCallbacksAndMessages(null)
         unregisterScreenOffReceiver()
+        unregisterShakeListener()
         recording = false
         releaseRecorder(deleteFile = false)
         try { projection?.stop() } catch (_: Exception) { }

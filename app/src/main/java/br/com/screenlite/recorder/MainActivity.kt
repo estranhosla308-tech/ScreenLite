@@ -186,7 +186,7 @@ class MainActivity : Activity() {
         }
         if (count == 0) list.addView(TextView(this).apply { text = "Nenhum vídeo gravado ainda."; textSize = 16f; setTextColor(Color.GRAY); setPadding(8,28,8,28) })
         list.addView(TextView(this).apply {
-            text = "ScreenLite build 8 · $count vídeo(s)" + (if (error != null) "\nErro: $error" else "")
+            text = "ScreenLite build 11 · $count vídeo(s)" + (if (error != null) "\nErro: $error" else "")
             textSize = 12f; setTextColor(Color.DKGRAY); setPadding(8,16,8,16)
         })
         scroll.addView(list); root.addView(scroll, LinearLayout.LayoutParams(-1,0,1f))
@@ -201,7 +201,7 @@ class MainActivity : Activity() {
             startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             Toast.makeText(this,"Permita a sobreposição e toque novamente.",Toast.LENGTH_LONG).show(); return
         }
-        val overlayMode = prefs.getString("overlay", "Visível") ?: "Visível"
+        val overlayMode = prefs.getString("overlay", "Escondido") ?: "Escondido"
         if (overlayMode == "Escondido" && Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             Toast.makeText(this, "No modo Escondido, o botão Parar fica só na notificação. Ative as notificações do app em Configurações do celular, ou use o modo Visível.", Toast.LENGTH_LONG).show()
@@ -235,9 +235,9 @@ class MainActivity : Activity() {
         addChoice("Taxa de quadros", "fps", arrayOf("24 fps","30 fps","48 fps","60 fps"), "30 fps")
         addChoice("Resolução", "resolution", arrayOf("720p","1080p","1440p","Automática"), "Automática")
         addChoice("Fonte de áudio", "audio", arrayOf("Nenhuma","Microfone","Sistema","Ambos"), "Nenhuma")
-        addChoice("Flutuante durante a gravação", "overlay", arrayOf("Visível","Escondido"), "Visível")
+        addChoice("Flutuante durante a gravação", "overlay", arrayOf("Escondido","Visível"), "Escondido")
         root.addView(TextView(this).apply {
-            text = "Nota: Sistema grava o som do jogo, Microfone grava a sua voz e Ambos mistura os dois. Alguns jogos/apps podem bloquear a captura do áudio do sistema.\nFlutuante Visível tenta ficar fora do vídeo; se aparecer um retângulo preto no vídeo, use Escondido (o tempo e o botão Parar ficam na notificação).\nAs configurações são aplicadas à próxima gravação."
+            text = "Nota: Sistema grava o som do jogo, Microfone grava a sua voz e Ambos mistura os dois. Alguns jogos/apps podem bloquear a captura do áudio do sistema.\nFlutuante Escondido (recomendado): some da tela ao gravar, sem aparecer no vídeo. Para parar: chacoalhe o celular com força (3x seguidas), use o botão Parar da notificação, ou abra o app e toque em Parar gravação. Flutuante Visível: fica na tela, mas o Android pinta aquele espaço de preto no vídeo (isso é do sistema, não dá pra evitar fora do modo Escondido). Obs: o Android sempre mostra um iconezinho de gravação na barra de status enquanto grava — isso é uma trava de privacidade do próprio sistema, nenhum app consegue removê-la.\nAs configurações são aplicadas à próxima gravação."
             setTextColor(Color.LTGRAY); textSize = 13f; setPadding(4, 18, 4, 18)
         })
         root.addView(button("Voltar") { showHome() })
