@@ -23,6 +23,7 @@ class RecorderService : Service() {
         const val ACTION_STOP = "br.com.screenlite.STOP"
         private const val CHANNEL = "screenlite_recording"
         private const val NOTIFICATION_ID = 901
+        private const val MAX_DURATION_MS = 3 * 60 * 60 * 1000L // trava de segurança: nunca grava mais que 3h sem parar
         @Volatile var isRecording = false
     }
 
@@ -46,6 +47,9 @@ class RecorderService : Service() {
     private var timerHandler = Handler(Looper.getMainLooper())
     private var startedAt = 0L
     @Volatile private var starting = false
+    private var lastFrameSample = 0L
+    private var lastFrameTime = 0L
+    private var screenOffReceiver: BroadcastReceiver? = null
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
@@ -280,11 +284,14 @@ class RecorderService : Service() {
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, rec.inputSurface, null, null)
             rec.start()
             recording = true; startedAt = System.currentTimeMillis()
+            lastFrameSample = 0L; lastFrameTime = startedAt
             updateNotification(true)
             if (!hideOverlayWhileRecording()) {
                 styleRecording()
                 timerHandler.post(timerTick)
             }
+            timerHandler.postDelayed(autoStopRunnable, MAX_DURATION_MS)
+            registerScreenOffReceiver()
         } catch (e: Exception) {
             Toast.makeText(this, "Erro ao gravar: ${e.message}", Toast.LENGTH_LONG).show()
             releaseRecorder(deleteFile = true)
@@ -295,15 +302,54 @@ class RecorderService : Service() {
     private val timerTick = object : Runnable {
         override fun run() {
             if (!recording) return
-            val seconds = (System.currentTimeMillis() - startedAt) / 1000
-            timerView?.text = String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60)
+            val now = System.currentTimeMillis()
+            val seconds = (now - startedAt) / 1000
+            val s = session
+            if (s != null) {
+                val frames = s.encodedFrames
+                val dt = (now - lastFrameTime).coerceAtLeast(1)
+                val instFps = ((frames - lastFrameSample) * 1000 / dt).coerceAtLeast(0)
+                lastFrameSample = frames; lastFrameTime = now
+                timerView?.text = String.format(Locale.US, "%02d:%02d  %dfps", seconds / 60, seconds % 60, instFps)
+            } else {
+                timerView?.text = String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60)
+            }
             timerHandler.postDelayed(this, 500)
         }
     }
 
+    // Trava de segurança: se por algum motivo o usuário não conseguir parar (app travado, flutuante
+    // sumido, notificação bloqueada pelo sistema), a gravação termina sozinha em vez de ficar presa.
+    private val autoStopRunnable = Runnable {
+        if (recording) {
+            Toast.makeText(this, "Gravação parada automaticamente após 3h (limite de segurança).", Toast.LENGTH_LONG).show()
+            stopRecording()
+        }
+    }
+
+    // Outra trava de segurança: se a tela apagar durante a gravação, para e salva sozinho,
+    // em vez de continuar gravando sem que ninguém consiga ver ou tocar no flutuante.
+    private fun registerScreenOffReceiver() {
+        if (screenOffReceiver != null) return
+        val r = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) { if (recording) stopRecording() }
+        }
+        try {
+            registerReceiver(r, IntentFilter(Intent.ACTION_SCREEN_OFF))
+            screenOffReceiver = r
+        } catch (_: Exception) { }
+    }
+
+    private fun unregisterScreenOffReceiver() {
+        try { screenOffReceiver?.let { unregisterReceiver(it) } } catch (_: Exception) { }
+        screenOffReceiver = null
+    }
+
     private fun stopRecording() {
         if (!recording) return
-        recording = false; timerHandler.removeCallbacks(timerTick); val savedUri = outputUri
+        recording = false; timerHandler.removeCallbacks(timerTick); timerHandler.removeCallbacks(autoStopRunnable)
+        unregisterScreenOffReceiver()
+        val savedUri = outputUri
         releaseRecorder(deleteFile = false)
         try { savedUri?.let { uri ->
             val values = ContentValues().apply { if (Build.VERSION.SDK_INT >= 29) put(MediaStore.Video.Media.IS_PENDING, 0) }
@@ -339,6 +385,7 @@ class RecorderService : Service() {
 
     override fun onDestroy() {
         timerHandler.removeCallbacksAndMessages(null)
+        unregisterScreenOffReceiver()
         recording = false
         releaseRecorder(deleteFile = false)
         try { projection?.stop() } catch (_: Exception) { }

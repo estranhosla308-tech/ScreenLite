@@ -58,6 +58,8 @@ class SessionRecorder(
     private var lastAudioPts = -1L
     private var videoThread: Thread? = null
     private var audioThread: Thread? = null
+    @Volatile var encodedFrames: Long = 0
+        private set
 
     // ---------- preparo ----------
 
@@ -214,6 +216,7 @@ class SessionRecorder(
                     val buf = codec.getOutputBuffer(idx)
                     if (buf != null && info.size > 0 && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                         writeSample(true, buf, info)
+                        encodedFrames++
                     }
                     codec.releaseOutputBuffer(idx, false)
                     if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break

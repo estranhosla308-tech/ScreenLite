@@ -135,9 +135,24 @@ class MainActivity : Activity() {
         return row
     }
 
+    private fun emergencyStopButton(): View = Button(this).apply {
+        text = "■  Parar gravação agora"
+        setTextColor(Color.WHITE)
+        setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(200, 45, 45)))
+        setOnClickListener {
+            startService(Intent(this@MainActivity, RecorderService::class.java).setAction(RecorderService.ACTION_STOP))
+            Toast.makeText(this@MainActivity, "Parando e salvando o vídeo...", Toast.LENGTH_SHORT).show()
+            android.os.Handler(mainLooper).postDelayed({ if (!settingsPage) showHome() }, 900)
+        }
+    }
+
     private fun showHome() {
         settingsPage = false
         base("Vídeos")
+        // Funciona mesmo se o flutuante tiver sumido ou a notificação não aparecer: abrir o app sempre dá um jeito de parar.
+        if (RecorderService.isRecording) {
+            root.addView(emergencyStopButton(), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+        }
         val scroll = ScrollView(this)
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         var count = 0
@@ -171,7 +186,7 @@ class MainActivity : Activity() {
         }
         if (count == 0) list.addView(TextView(this).apply { text = "Nenhum vídeo gravado ainda."; textSize = 16f; setTextColor(Color.GRAY); setPadding(8,28,8,28) })
         list.addView(TextView(this).apply {
-            text = "ScreenLite build 7 · $count vídeo(s)" + (if (error != null) "\nErro: $error" else "")
+            text = "ScreenLite build 8 · $count vídeo(s)" + (if (error != null) "\nErro: $error" else "")
             textSize = 12f; setTextColor(Color.DKGRAY); setPadding(8,16,8,16)
         })
         scroll.addView(list); root.addView(scroll, LinearLayout.LayoutParams(-1,0,1f))
@@ -185,6 +200,11 @@ class MainActivity : Activity() {
         if (!android.provider.Settings.canDrawOverlays(this)) {
             startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             Toast.makeText(this,"Permita a sobreposição e toque novamente.",Toast.LENGTH_LONG).show(); return
+        }
+        val overlayMode = prefs.getString("overlay", "Visível") ?: "Visível"
+        if (overlayMode == "Escondido" && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "No modo Escondido, o botão Parar fica só na notificação. Ative as notificações do app em Configurações do celular, ou use o modo Visível.", Toast.LENGTH_LONG).show()
         }
         val audio = prefs.getString("audio", "Nenhuma") ?: "Nenhuma"
         if (audio != "Nenhuma" && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
